@@ -34,6 +34,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Clean up secrets (strip stray spaces/newlines from pasting)
+        run: |
+          echo "TIDBYT_API_TOKEN=$(printf '%s' "$TIDBYT_API_TOKEN" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          echo "TIDBYT_DEVICE_ID=$(printf '%s' "$TIDBYT_DEVICE_ID" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+
       - name: Install pixlet
         run: curl -sfL https://github.com/tidbyt/pixlet/releases/download/v0.34.0/pixlet_0.34.0_linux_amd64.tar.gz | tar xz pixlet
 
