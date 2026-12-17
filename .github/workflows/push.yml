@@ -1,0 +1,48 @@
+name: Push PATH times to Tidbyt
+
+# Private repos get ~2,000 free Actions minutes a month, so this only runs
+# during commute hours on weekdays (every 5 min ≈ 1,600 runs a month).
+# GitHub cron is in UTC. The windows cover both EST and EDT:
+#   morning 11:00–13:55 UTC = 6–9 AM EST / 7–10 AM EDT
+#   evening 21:00–23:55 UTC = 4–7 PM EST / 5–8 PM EDT
+# After each window the app is removed from the Tidbyt so it never shows stale times.
+
+on:
+  schedule:
+    - cron: "*/5 11-13 * * 1-5"   # morning window
+    - cron: "*/5 21-23 * * 1-5"   # evening window
+    - cron: "7 14 * * 1-5"        # morning over: remove from panel
+    - cron: "7 0 * * 2-6"         # evening over: remove from panel
+  workflow_dispatch:               # run by hand from the Actions tab
+    inputs:
+      action:
+        description: "push or remove"
+        default: push
+
+concurrency:
+  group: tidbyt
+  cancel-in-progress: true
+
+jobs:
+  tidbyt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TIDBYT_API_TOKEN: ${{ secrets.TIDBYT_API_TOKEN }}
+      TIDBYT_DEVICE_ID: ${{ secrets.TIDBYT_DEVICE_ID }}
+      REMOVE: ${{ github.event.schedule == '7 14 * * 1-5' || github.event.schedule == '7 0 * * 2-6' || inputs.action == 'remove' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pixlet
+        run: curl -sfL https://github.com/tidbyt/pixlet/releases/download/v0.34.0/pixlet_0.34.0_linux_amd64.tar.gz | tar xz pixlet
+
+      - name: Render and push
+        if: env.REMOVE != 'true'
+        run: |
+          ./pixlet render path_trains.star -o path.webp
+          ./pixlet push --api-token "$TIDBYT_API_TOKEN" --installation-id pathtrains "$TIDBYT_DEVICE_ID" path.webp
+
+      - name: Remove from panel
+        if: env.REMOVE == 'true'
+        run: ./pixlet delete --api-token "$TIDBYT_API_TOKEN" "$TIDBYT_DEVICE_ID" pathtrains || true
