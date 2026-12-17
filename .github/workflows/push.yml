@@ -1,36 +1,30 @@
 name: Push PATH times to Tidbyt
 
-# Private repos get ~2,000 free Actions minutes a month, so this only runs
-# during commute hours on weekdays (every 5 min ≈ 1,600 runs a month).
-# GitHub cron is in UTC. The windows cover both EST and EDT:
-#   morning 11:00–13:55 UTC = 6–9 AM EST / 7–10 AM EDT
-#   evening 21:00–23:55 UTC = 4–7 PM EST / 5–8 PM EDT
-# After each window the app is removed from the Tidbyt so it never shows stale times.
+# Runs every 5 minutes, all day (PATH runs 24/7). GitHub may run it a few minutes late.
+# This relies on the repo being public: public repos get unlimited free Actions minutes.
 
 on:
   schedule:
-    - cron: "*/5 11-13 * * 1-5"   # morning window
-    - cron: "*/5 21-23 * * 1-5"   # evening window
-    - cron: "7 14 * * 1-5"        # morning over: remove from panel
-    - cron: "7 0 * * 2-6"         # evening over: remove from panel
-  workflow_dispatch:               # run by hand from the Actions tab
+    - cron: "*/5 * * * *"   # push fresh times
+    - cron: "3 0 1 * *"     # monthly keepalive (see below)
+  workflow_dispatch:         # run by hand from the Actions tab
     inputs:
       action:
         description: "push or remove"
         default: push
 
-concurrency:
-  group: tidbyt
-  cancel-in-progress: true
-
 jobs:
   tidbyt:
+    if: github.event.schedule != '3 0 1 * *'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: tidbyt
+      cancel-in-progress: true
     env:
       TIDBYT_API_TOKEN: ${{ secrets.TIDBYT_API_TOKEN }}
       TIDBYT_DEVICE_ID: ${{ secrets.TIDBYT_DEVICE_ID }}
-      REMOVE: ${{ github.event.schedule == '7 14 * * 1-5' || github.event.schedule == '7 0 * * 2-6' || inputs.action == 'remove' }}
+      REMOVE: ${{ inputs.action == 'remove' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,4 +44,19 @@ jobs:
 
       - name: Remove from panel
         if: env.REMOVE == 'true'
-        run: ./pixlet delete --api-token "$TIDBYT_API_TOKEN" "$TIDBYT_DEVICE_ID" pathtrains || true
+        run: ./pixlet delete --api-token "$TIDBYT_API_TOKEN" "$TIDBYT_DEVICE_ID" pathtrains
+
+  # GitHub pauses schedules in public repos after 60 days with no commits.
+  # Once a month this makes an empty commit so that never happens.
+  keepalive:
+    if: github.event.schedule == '3 0 1 * *'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --allow-empty -m "keepalive"
+          git push
