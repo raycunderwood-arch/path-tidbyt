@@ -39,9 +39,6 @@ jobs:
           echo "TIDBYT_API_TOKEN=$(printf '%s' "$TIDBYT_API_TOKEN" | LC_ALL=C tr -cd 'A-Za-z0-9._-')" >> "$GITHUB_ENV"
           echo "TIDBYT_DEVICE_ID=$(printf '%s' "$TIDBYT_DEVICE_ID" | LC_ALL=C tr -cd 'A-Za-z0-9._-')" >> "$GITHUB_ENV"
 
-      - name: Key fingerprint (debug)
-        run: printf '%s' "$TIDBYT_API_TOKEN" | awk '{print length($0)}'; printf '%s' "$TIDBYT_API_TOKEN" | sha256sum | cut -c1-12; printf '%s' "$TIDBYT_DEVICE_ID" | sha256sum | cut -c1-12
-
       - name: Install pixlet
         run: curl -sfL https://github.com/tidbyt/pixlet/releases/download/v0.34.0/pixlet_0.34.0_linux_amd64.tar.gz | tar xz pixlet
 
