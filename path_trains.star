@@ -1,12 +1,16 @@
 """
 PATH train arrivals for Exchange Place and Newport.
-Alternates between the two stations, showing the next 4 trains (both directions),
-each with its line color, destination and minutes until arrival.
+Alternates between the two stations, showing the next trains (both directions),
+each with its line color, destination and arrival time. Clock times (not countdowns)
+stay correct between pushes, and trains whose time has passed are dropped.
 """
 
 load("encoding/json.star", "json")
 load("http.star", "http")
 load("render.star", "render")
+load("time.star", "time")
+
+TZ = "America/New_York"
 
 FEED_URL = "https://www.panynj.gov/bin/portauthority/ridepath.json"
 
@@ -45,7 +49,7 @@ def short_name(headsign):
     key = headsign.lower().strip()
     if key in SHORT:
         return SHORT[key]
-    return headsign.upper()[:9]
+    return headsign.upper()[:7]
 
 def color_block(line_color, h):
     # lineColor is "4D92FB" or "4D92FB,FF9900" for trains running two lines.
@@ -60,21 +64,29 @@ def color_block(line_color, h):
         render.Box(width = 3, height = h - top, color = colors[1]),
     ])
 
-def minutes_label(seconds):
-    if seconds < 60:
-        return "NOW"
-    return "%dm" % (seconds // 60)
+def arrival_time(m, now):
+    # Arrival = when the feed was updated + seconds to arrival from then.
+    secs = int(m.get("secondsToArrival", "0") or "0")
+    updated = m.get("lastUpdated", "")
+    base = time.parse_time(updated) if updated else now
+    return base + time.parse_duration("%ds" % secs)
 
-def trains_for(data, code, rows):
+def time_label(t):
+    return t.in_location(TZ).format("3:04")
+
+def trains_for(data, code, rows, now):
     trains = []
     for st in data.get("results", []):
         if st.get("consideredStation") != code:
             continue
         for dest in st.get("destinations", []):
             for m in dest.get("messages", []):
-                secs = int(m.get("secondsToArrival", "0") or "0")
+                at = arrival_time(m, now)
+                if at < now - time.parse_duration("30s"):
+                    continue  # already left
                 trains.append(struct(
-                    secs = secs,
+                    at = at,
+                    secs = (at - now).seconds,
                     name = short_name(m.get("headSign", "?")),
                     color = m.get("lineColor", ""),
                 ))
@@ -95,7 +107,7 @@ def train_row(t, font):
                     render.Text(t.name, font = font),
                 ],
             ),
-            render.Text(minutes_label(t.secs), font = font, color = "#fc0"),
+            render.Text(time_label(t.at), font = font, color = "#fc0"),
         ],
     )
 
@@ -127,10 +139,11 @@ def main(config):
             render.Text("feed error %d" % resp.status_code, font = "tom-thumb"),
         ]))
     data = json.decode(resp.body())
+    now = time.now()
     font = config.get("font", DEFAULT_FONT)
     rows = int(config.get("rows", str(DEFAULT_ROWS)))
 
-    frames = [station_frame(title, trains_for(data, code, rows), font) for code, title in STATIONS]
+    frames = [station_frame(title, trains_for(data, code, rows, now), font) for code, title in STATIONS]
     return render.Root(
         delay = 7500,  # each station shows for 7.5 seconds
         child = render.Animation(children = frames),
