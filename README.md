@@ -3,11 +3,15 @@
 Shows the next PATH trains at Exchange Place and Newport (both directions) on a Tidbyt,
 with line colors and arrival times. Data: the Port Authority's public RidePATH feed.
 
-It opens with a **"GO" screen** for getting from Sable (200 Greene St) to NYC: when to leave
-for the Harborside light rail so it connects with a NYC-bound PATH, either northbound to
-Newport (33rd St or WTC) or southbound to Exchange Place (WTC). Each row is one connection
-that lines up: leave time, PATH line and destination, and where you change (NWPT or EXCH).
-The header counts down to the first one and turns green ("GO NOW!") when it's time to leave.
+Three screens, 5 seconds each (Tidbyt shows an app for 15 s), all about getting from
+Sable (200 Greene St) to NYC via the Harborside light rail and PATH:
+
+1. **GO**: every connection that lines up: when to leave (yellow), the PATH train
+   (line color + WTC/33S) and where you change (NWPT = light rail north to Newport,
+   EXCH = south to Exchange Place). Header counts down; green "GO NOW!" when it's time.
+2. **LEAVE hh:mm**: the first connection step by step: light rail departure, PATH
+   departure, and when you arrive in NYC.
+3. **PATH > NYC**: the next NYC-bound PATH trains at Newport (NW) and Exchange Place (EX).
 
 - Light rail times come from NJ Transit's published timetable (built into the app; no
   live light rail data). On New Year's, Memorial Day, July 4, Labor Day, Thanksgiving

@@ -196,6 +196,15 @@ LR_RIDE = {"EXP": 2, "NEW": 5}
 # its platform (so you aren't stuck waiting long).
 MAX_PATH_WAIT = 8
 
+# PATH ride from the transfer station into NYC, in minutes, by headsign.
+NYC_RIDE = {
+    ("NEW", "33rd street"): 15,
+    ("NEW", "33rd street via hoboken"): 23,
+    ("NEW", "world trade center"): 7,
+    ("EXP", "world trade center"): 4,
+}
+LR_COLOR = "#008080"  # Hudson-Bergen Light Rail teal
+
 # Where you change to PATH: northbound light rail to Newport, southbound to Exchange Place.
 VIA = {"NEW": "NWPT", "EXP": "EXCH"}
 
@@ -258,7 +267,7 @@ def live_nyc(data, station, now):
             for m in dest.get("messages", []):
                 head = m.get("headSign", "").lower().strip()
                 name = GO_SHORT.get(head, short_name(head))
-                out.append(struct(at = arrival_time(m, now), name = name, color = m.get("lineColor", "")))
+                out.append(struct(at = arrival_time(m, now), name = name, head = head, color = m.get("lineColor", "")))
     return out
 
 def nyc_paths(data, code, now):
@@ -281,9 +290,13 @@ def nyc_paths(data, code, now):
                         dup = True
                         break
                 if not dup and at >= now:
-                    mine.append(struct(at = at, name = dest, color = t.color))
+                    mine.append(struct(at = at, name = dest, head = t.head, color = t.color))
         trains.extend(mine)
     return sorted(trains, key = lambda t: t.at.unix)
+
+def trip(leave, lr, p, code):
+    ride = NYC_RIDE.get((code, p.head), 15 if p.name == "33S" else 6)
+    return struct(leave = leave, lr = lr, path = p, station = code, arrive = p.at + time.parse_duration("%dm" % ride))
 
 def connections(data, now):
     """Light rail + PATH trips that line up, earliest leave-by first."""
@@ -303,9 +316,9 @@ def connections(data, now):
             key = "%s-%d" % (p.name, p.at.unix)
             if key not in seen:  # one row per PATH train: the latest light rail that makes it
                 seen[key] = len(found)
-                found.append(struct(leave = leave, path = p, station = code))
+                found.append(trip(leave, dep, p, code))
             else:
-                found[seen[key]] = struct(leave = leave, path = p, station = code)
+                found[seen[key]] = trip(leave, dep, p, code)
             break
     return sorted(found, key = lambda c: c.leave.unix)
 
@@ -330,22 +343,73 @@ def go_row(c, font):
         ],
     )
 
-def go_frame(data, now, font):
+def go_header(conns, now, font):
     h = FONT_HEIGHT.get(font, 8)
-    conns = connections(data, now)[:3]
     if not conns:
-        header, bg = "GO TO NYC", "#004d99"
+        text, bg = "GO TO NYC", "#004d99"
     else:
         mins = int((conns[0].leave - now).minutes)
         if mins <= 1:
-            header, bg = "GO NOW!", "#0a0"
+            text, bg = "GO NOW!", "#0a0"
         else:
-            header, bg = "GO IN %d MIN" % mins, "#004d99"
-    rows = [render.Box(width = 64, height = h, color = bg, child = render.Text(header, font = font, color = "#fff"))]
+            text, bg = "GO IN %d MIN" % mins, "#004d99"
+    return render.Box(width = 64, height = h, color = bg, child = render.Text(text, font = font, color = "#fff"))
+
+def go_frame(conns, now, font):
+    """Screen 1: every connection that lines up - leave time, PATH train, where you change."""
+    rows = [go_header(conns, now, font)]
     if conns:
-        rows.append(render.Column(children = [go_row(c, font) for c in conns]))
+        rows.append(render.Column(children = [go_row(c, font) for c in conns[:3]]))
     else:
         rows.append(render.Padding(pad = (0, 6, 0, 0), child = render.Text("No connection", font = font, color = "#888")))
+    return render.Column(children = rows)
+
+def step_row(color, label, t, font, tcolor = "#fc0"):
+    h = FONT_HEIGHT.get(font, 8)
+    left = [render.Text(label, font = font)]
+    if color:
+        left = [color_block(color, h - 2), render.Box(width = 2, height = 1)] + left
+    return render.Row(
+        expanded = True,
+        main_align = "space_between",
+        cross_align = "center",
+        children = [render.Row(cross_align = "center", children = left), render.Text(time_label(t), font = font, color = tcolor)],
+    )
+
+def trip_frame(conns, now, font):
+    """Screen 2: the first connection, step by step."""
+    h = FONT_HEIGHT.get(font, 8)
+    if not conns:
+        return None
+    c = conns[0]
+    lr_label = "LR " + VIA[c.station]  # light rail to the transfer station
+    return render.Column(children = [
+        render.Box(
+            width = 64,
+            height = h,
+            color = "#0a0" if int((c.leave - now).minutes) <= 1 else "#004d99",
+            child = render.Text("LEAVE " + time_label(c.leave), font = font, color = "#fff"),
+        ),
+        step_row(LR_COLOR.replace("#", ""), lr_label, c.lr, font),
+        step_row(c.path.color, "TO " + c.path.name.replace("33S", "33ST"), c.path.at, font),
+        step_row("", "ARRIVE", c.arrive, font, "#0f0"),
+    ])
+
+VIA_SHORT = {"NEW": "NW", "EXP": "EX"}
+
+def nyc_frame(data, now, font):
+    """Screen 3: next NYC-bound PATH trains at both transfer stations (live + projected)."""
+    h = FONT_HEIGHT.get(font, 8)
+    trains = []
+    for code in ("NEW", "EXP"):
+        for t in nyc_paths(data, code, now):
+            trains.append(struct(at = t.at, color = t.color, label = t.name + " " + VIA_SHORT[code]))
+    trains = sorted(trains, key = lambda t: t.at.unix)[:3]
+    rows = [render.Box(width = 64, height = h, color = "#004d99", child = render.Text("PATH > NYC", font = font, color = "#fff"))]
+    if trains:
+        rows.append(render.Column(children = [step_row(t.color, t.label, t.at, font) for t in trains]))
+    else:
+        rows.append(render.Padding(pad = (0, 6, 0, 0), child = render.Text("No trains", font = font, color = "#888")))
     return render.Column(children = rows)
 
 def main(config):
@@ -361,9 +425,13 @@ def main(config):
     font = config.get("font", DEFAULT_FONT)
     rows = int(config.get("rows", str(DEFAULT_ROWS)))
 
-    frames = [go_frame(data, now, font)]
-    frames += [station_frame(title, trains_for(data, code, rows, now), font) for code, title in STATIONS]
+    conns = connections(data, now)
+    frames = [go_frame(conns, now, font)]
+    step = trip_frame(conns, now, font)
+    if step:
+        frames.append(step)
+    frames.append(nyc_frame(data, now, font))
     return render.Root(
-        delay = 7500,  # each screen shows for 7.5 seconds
+        delay = 5000,  # 3 screens x 5 s fills Tidbyt's 15 s per app
         child = render.Animation(children = frames),
     )
