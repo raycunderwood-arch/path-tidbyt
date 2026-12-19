@@ -37,4 +37,4 @@ On an Ubuntu/Debian server with systemd, as root:
 curl -fsSL https://raw.githubusercontent.com/raycunderwood-arch/path-tidbyt/main/install.sh | TIDBYT_API_TOKEN='your-key' bash
 ```
 
-The server re-downloads `path_trains.star` from this repo every 10 minutes, so app changes pushed here reach the panel automatically.
+The server re-downloads `path_trains.star` and `push.sh` from this repo every 10 minutes, so app and push-script changes pushed here reach the server automatically (no login needed).

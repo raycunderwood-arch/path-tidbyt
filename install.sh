@@ -51,21 +51,31 @@ chmod 755 "$APP_DIR/pixlet"
 
 echo "Fetching the app..."
 curl -fsSL "$REPO_RAW/path_trains.star" -o "$APP_DIR/path_trains.star"
+curl -fsSL "$REPO_RAW/push.sh" -o "$APP_DIR/push.sh"
 
 cat > "$APP_DIR/run.sh" <<'EOF'
 #!/usr/bin/env bash
-# Renders the PATH app and pushes it to the Tidbyt. Run by path-tidbyt.timer.
+# Run by path-tidbyt.timer. Keeps the app (path_trains.star) and the push script (push.sh)
+# in step with the GitHub repo (checked every 10 minutes, keeping the last good copy), then
+# runs push.sh. Changes to either file in the repo reach this server without logging in.
 set -euo pipefail
 APP_DIR=/opt/path-tidbyt
 WORK="${STATE_DIRECTORY:-/tmp}"
-# Pick up app changes from GitHub (every 10 minutes), keeping the last good copy if that fails.
-if [ ! -f "$WORK/path_trains.star" ] || [ -n "$(find "$WORK/path_trains.star" -mmin +10)" ]; then
-  if curl -fsSL --max-time 10 https://raw.githubusercontent.com/raycunderwood-arch/path-tidbyt/main/path_trains.star -o "$WORK/new.star"; then
-    mv "$WORK/new.star" "$WORK/path_trains.star"
-  else
-    [ -f "$WORK/path_trains.star" ] || cp "$APP_DIR/path_trains.star" "$WORK/path_trains.star"
+REPO_RAW=https://raw.githubusercontent.com/raycunderwood-arch/path-tidbyt/main
+for f in path_trains.star push.sh; do
+  if [ ! -f "$WORK/$f" ] || [ -n "$(find "$WORK/$f" -mmin +10)" ]; then
+    if curl -fsSL --max-time 10 "$REPO_RAW/$f" -o "$WORK/$f.new" && [ -s "$WORK/$f.new" ]; then
+      mv "$WORK/$f.new" "$WORK/$f"
+    else
+      rm -f "$WORK/$f.new"
+      if [ ! -f "$WORK/$f" ] && [ -f "$APP_DIR/$f" ]; then cp "$APP_DIR/$f" "$WORK/$f"; fi
+    fi
   fi
+done
+if [ -f "$WORK/push.sh" ]; then
+  exec bash "$WORK/push.sh"
 fi
+# Fallback if push.sh was never fetched: render and push once.
 "$APP_DIR/pixlet" render "$WORK/path_trains.star" -o "$WORK/path.webp"
 "$APP_DIR/pixlet" push --api-token "$TIDBYT_API_TOKEN" --installation-id pathtrains "$TIDBYT_DEVICE_ID" "$WORK/path.webp"
 EOF
@@ -101,6 +111,8 @@ AccuracySec=1
 WantedBy=timers.target
 EOF
 
+# Drop cached copies so the next run uses what was just installed.
+rm -f /var/lib/private/path-tidbyt/path_trains.star /var/lib/private/path-tidbyt/push.sh
 systemctl daemon-reload
 systemctl enable --now path-tidbyt.timer >/dev/null
 echo "Running a first push..."
