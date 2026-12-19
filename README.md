@@ -25,7 +25,7 @@ Repo secrets needed (Settings → Secrets and variables → Actions):
 
 Preview locally: `pixlet serve path_trains.star`
 
-## Running on your own server (updates every 60s)
+## Running on your own server (updates every 20s)
 
 On an Ubuntu/Debian server with systemd, as root:
 
@@ -33,4 +33,4 @@ On an Ubuntu/Debian server with systemd, as root:
 curl -fsSL https://raw.githubusercontent.com/raycunderwood-arch/path-tidbyt/main/install.sh | TIDBYT_API_TOKEN='your-key' bash
 ```
 
-The server re-downloads `path_trains.star` from this repo hourly, so app changes pushed here reach the panel automatically.
+The server re-downloads `path_trains.star` from this repo every 10 minutes, so app changes pushed here reach the panel automatically.

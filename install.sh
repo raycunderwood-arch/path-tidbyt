@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Installs the PATH-trains Tidbyt updater on a Linux server (Ubuntu/Debian, systemd).
-# It pushes fresh PATH times to your Tidbyt every 60 seconds.
+# It pushes fresh PATH times to your Tidbyt every 20 seconds.
 #
 # Usage (as root):
 #   curl -fsSL https://raw.githubusercontent.com/raycunderwood-arch/path-tidbyt/main/install.sh | TIDBYT_API_TOKEN='your-key' bash
 #
-# Optional: TIDBYT_DEVICE_ID (defaults to the one below), INTERVAL (seconds, default 60).
+# Optional: TIDBYT_DEVICE_ID (defaults to the one below), INTERVAL (seconds, default 20).
 # Re-running it is safe: it just updates everything in place.
 # To uninstall:  systemctl disable --now path-tidbyt.timer && rm -rf /opt/path-tidbyt /etc/path-tidbyt.env /etc/systemd/system/path-tidbyt.*
 set -euo pipefail
@@ -13,7 +13,7 @@ set -euo pipefail
 PIXLET_VERSION="0.34.0"
 REPO_RAW="https://raw.githubusercontent.com/raycunderwood-arch/path-tidbyt/main"
 DEVICE_ID="${TIDBYT_DEVICE_ID:-vacuously-internal-unlimited-serval-53d}"
-INTERVAL="${INTERVAL:-60}"
+INTERVAL="${INTERVAL:-20}"
 APP_DIR=/opt/path-tidbyt
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -58,8 +58,8 @@ cat > "$APP_DIR/run.sh" <<'EOF'
 set -euo pipefail
 APP_DIR=/opt/path-tidbyt
 WORK="${STATE_DIRECTORY:-/tmp}"
-# Pick up app changes from GitHub (hourly), keeping the last good copy if that fails.
-if [ ! -f "$WORK/path_trains.star" ] || [ -n "$(find "$WORK/path_trains.star" -mmin +60)" ]; then
+# Pick up app changes from GitHub (every 10 minutes), keeping the last good copy if that fails.
+if [ ! -f "$WORK/path_trains.star" ] || [ -n "$(find "$WORK/path_trains.star" -mmin +10)" ]; then
   if curl -fsSL --max-time 10 https://raw.githubusercontent.com/raycunderwood-arch/path-tidbyt/main/path_trains.star -o "$WORK/new.star"; then
     mv "$WORK/new.star" "$WORK/path_trains.star"
   else

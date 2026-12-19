@@ -350,7 +350,7 @@ def go_frame(data, now, font):
 
 def main(config):
     url = config.get("feed_url", FEED_URL)
-    resp = http.get(url, ttl_seconds = 30)
+    resp = http.get(url, ttl_seconds = 10)
     if resp.status_code != 200:
         return render.Root(child = render.Column(children = [
             render.Text("PATH", font = "tb-8", color = "#fc0"),
