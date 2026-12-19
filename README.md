@@ -10,7 +10,8 @@ that lines up: leave time, PATH line and destination, and where you change (NWPT
 The header counts down to the first one and turns green ("GO NOW!") when it's time to leave.
 
 - Light rail times come from NJ Transit's published timetable (built into the app; no
-  live light rail data, and holiday schedules aren't known).
+  live light rail data). On New Year's, Memorial Day, July 4, Labor Day, Thanksgiving
+  and Christmas it uses the weekend timetable.
 - PATH times are live. Trains still upstream (Newark, Journal Square, Hoboken...) are
   projected forward by their running time, so connections show up to ~30 minutes ahead.
 - Walking and transfer times are set at the top of the GO section in `path_trains.star`

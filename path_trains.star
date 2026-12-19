@@ -201,6 +201,19 @@ VIA = {"NEW": "NWPT", "EXP": "EXCH"}
 
 GO_SHORT = {"33rd street": "33S", "33rd street via hoboken": "33S", "world trade center": "WTC"}
 
+def is_holiday(day):
+    """Major holidays, when the light rail runs its weekend timetable."""
+    m, d, dow = day.month, day.day, day.format("Mon")
+    if (m, d) in ((1, 1), (7, 4), (12, 25)):
+        return True
+    if m == 5 and dow == "Mon" and d > 24:  # Memorial Day: last Monday in May
+        return True
+    if m == 9 and dow == "Mon" and d <= 7:  # Labor Day: first Monday in September
+        return True
+    if m == 11 and dow == "Thu" and d >= 22 and d <= 28:  # Thanksgiving
+        return True
+    return False
+
 def lr_departures(now_local):
     """Upcoming Harborside departures as (time, station code) pairs, today and early tomorrow."""
     midnight = time.time(
@@ -212,7 +225,7 @@ def lr_departures(now_local):
     out = []
     for back in (1, 0):  # yesterday's after-midnight trips, then today's
         day_start = midnight - time.parse_duration("%dh" % (24 * back))
-        weekend = day_start.format("Mon") in ("Sat", "Sun")
+        weekend = day_start.format("Mon") in ("Sat", "Sun") or is_holiday(day_start)
         lists = [
             ("NEW", HBLR_WEEKEND_N if weekend else HBLR_WEEKDAY_N),
             ("EXP", HBLR_WEEKEND_S if weekend else HBLR_WEEKDAY_S),
