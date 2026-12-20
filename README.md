@@ -38,3 +38,24 @@ curl -fsSL https://raw.githubusercontent.com/raycunderwood-arch/path-tidbyt/main
 ```
 
 The server re-downloads `path_trains.star` and `push.sh` from this repo every 10 minutes, so app and push-script changes pushed here reach the server automatically (no login needed).
+
+## More apps on the same server
+
+`push.sh` also pushes two more apps, each its own slot in the Tidbyt rotation:
+
+- **Ferry** (`ferry/ferry.star`, every minute): next NY Waterway boats from Paulus Hook
+  (BPT = Brookfield Place, P11 = Pier 11/Wall St, W39 = Midtown), with when to leave Sable
+  (9 min walk) and arrival time. Timetable only (NY Waterway GTFS, valid through 2027).
+- **Weather** (`weather/weather.star`, every 5 min): National Weather Service temperature,
+  12-hour high/low, umbrella call, and any active NWS warning in red.
+
+## When something's wrong, it says so
+
+- PATH service alert: the GO screen turns red and the third screen shows the alert.
+- PATH times not updating (feed older than 3 min): amber "PATH DATA OLD".
+- PATH site unreachable: red "PATH DOWN".
+- Weather: red header for NWS warnings, amber if the forecast is very old or alerts can't
+  be checked.
+- Any app that can't get its data shows a red "<APP> DOWN" screen instead of old times.
+- Not covered yet: light rail and ferry delays (both are timetable-only; live light rail
+  needs an NJ Transit developer account).

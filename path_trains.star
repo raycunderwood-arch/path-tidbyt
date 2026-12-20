@@ -15,6 +15,10 @@ load("time.star", "time")
 TZ = "America/New_York"
 
 FEED_URL = "https://www.panynj.gov/bin/portauthority/ridepath.json"
+ALERTS_URL = "https://www.panynj.gov/bin/portauthority/everbridge/incidents?status=All&department=Path"
+
+# The feed updates about once a minute; older than this and the times can't be trusted.
+STALE_AFTER = "3m"
 
 STATIONS = [
     ("EXP", "EXCHANGE PL"),
@@ -343,8 +347,10 @@ def go_row(c, font):
         ],
     )
 
-def go_header(conns, now, font):
+def go_header(conns, now, font, flag = ""):
     h = FONT_HEIGHT.get(font, 8)
+    if flag == "stale":
+        return render.Box(width = 64, height = h, color = "#a60", child = render.Text("PATH DATA OLD", font = font, color = "#fff"))
     if not conns:
         text, bg = "GO TO NYC", "#004d99"
     else:
@@ -353,11 +359,13 @@ def go_header(conns, now, font):
             text, bg = "GO NOW!", "#0a0"
         else:
             text, bg = "GO IN %d MIN" % mins, "#004d99"
+    if flag == "alert":
+        bg = "#c00"  # PATH has a service alert: see the alert screen
     return render.Box(width = 64, height = h, color = bg, child = render.Text(text, font = font, color = "#fff"))
 
-def go_frame(conns, now, font):
+def go_frame(conns, now, font, flag = ""):
     """Screen 1: every connection that lines up - leave time, PATH train, where you change."""
-    rows = [go_header(conns, now, font)]
+    rows = [go_header(conns, now, font, flag)]
     if conns:
         rows.append(render.Column(children = [go_row(c, font) for c in conns[:3]]))
     else:
@@ -412,25 +420,84 @@ def nyc_frame(data, now, font):
         rows.append(render.Padding(pad = (0, 6, 0, 0), child = render.Text("No trains", font = font, color = "#888")))
     return render.Column(children = rows)
 
+def alert_texts(url):
+    """Active PATH service alerts (subject lines). None if the alert feed itself failed."""
+    resp = http.get(url, ttl_seconds = 60)
+    if resp.status_code != 200:
+        return None
+    body = json.decode(resp.body())
+    out = []
+    for a in body.get("data", []) or []:
+        if type(a) != "dict":
+            continue
+        state = str(a.get("status", a.get("incidentStatus", "active"))).lower()
+        if "clos" in state or "resolv" in state or "inactive" in state:
+            continue
+        msg = a.get("incidentMessage", {})
+        if type(msg) != "dict":
+            msg = {}
+        text = ""
+        for k in ("subject", "title", "preformattedMessage", "description", "message"):
+            v = msg.get(k, a.get(k, ""))
+            if type(v) == "string" and v.strip():
+                text = v.strip()
+                break
+        out.append(text or "PATH service alert")
+    return out
+
+def feed_age(data, now):
+    newest = None
+    for st in data.get("results", []):
+        for dest in st.get("destinations", []):
+            for m in dest.get("messages", []):
+                u = m.get("lastUpdated", "")
+                if u:
+                    t = time.parse_time(u)
+                    if newest == None or t > newest:
+                        newest = t
+    return (now - newest) if newest != None else None
+
+def alert_frame(texts):
+    """Replaces the PATH > NYC screen while PATH has a service alert."""
+    msg = texts[0]
+    if len(texts) > 1:
+        msg = "(%d) " % len(texts) + msg
+    return render.Column(children = [
+        render.Box(width = 64, height = 8, color = "#c00", child = render.Text("PATH ALERT", font = "tb-8", color = "#fff")),
+        render.Padding(pad = (1, 1, 0, 0), child = render.WrappedText(msg[:80].upper(), font = "tom-thumb", color = "#fcc", width = 63)),
+    ])
+
 def main(config):
     url = config.get("feed_url", FEED_URL)
     resp = http.get(url, ttl_seconds = 10)
     if resp.status_code != 200:
         return render.Root(child = render.Column(children = [
-            render.Text("PATH", font = "tb-8", color = "#fc0"),
-            render.Text("feed error %d" % resp.status_code, font = "tom-thumb"),
+            render.Box(width = 64, height = 8, color = "#c00", child = render.Text("PATH DOWN", font = "tb-8", color = "#fff")),
+            render.Padding(pad = (1, 2, 0, 0), child = render.WrappedText("NO LIVE TIMES. CHECK BEFORE YOU GO", font = "tom-thumb", color = "#fcc", width = 62)),
         ]))
     data = json.decode(resp.body())
     now = time.now()
     font = config.get("font", DEFAULT_FONT)
     rows = int(config.get("rows", str(DEFAULT_ROWS)))
 
+    age = feed_age(data, now)
+    stale = age == None or age > time.parse_duration(STALE_AFTER)
+    alerts = alert_texts(config.get("alerts_url", ALERTS_URL))
+    flag = "stale" if stale else ("alert" if alerts else "")
+    if stale:
+        return render.Root(child = render.Column(children = [
+            go_header([], now, font, "stale"),
+            render.Padding(pad = (1, 2, 0, 0), child = render.WrappedText("NO NEW PATH TIMES. CHECK BEFORE YOU GO", font = "tom-thumb", color = "#fc8", width = 62)),
+        ]))
     conns = connections(data, now)
-    frames = [go_frame(conns, now, font)]
+    frames = [go_frame(conns, now, font, flag)]
     step = trip_frame(conns, now, font)
     if step:
         frames.append(step)
-    frames.append(nyc_frame(data, now, font))
+    if alerts:
+        frames.append(alert_frame(alerts))
+    else:
+        frames.append(nyc_frame(data, now, font))
     return render.Root(
         delay = 5000,  # 3 screens x 5 s fills Tidbyt's 15 s per app
         child = render.Animation(children = frames),
