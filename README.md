@@ -45,7 +45,8 @@ The server re-downloads `path_trains.star` and `push.sh` from this repo every 10
 
 - **Ferry** (`ferry/ferry.star`, every minute): next NY Waterway boats from Paulus Hook
   (BPT = Brookfield Place, P11 = Pier 11/Wall St, W39 = Midtown), with when to leave Sable
-  (9 min walk) and arrival time. Timetable only (NY Waterway GTFS, valid through 2027).
+  (9 min walk) and arrival time. Live departures from NY Waterway's tracker for the next
+  90 minutes, the timetable (NY Waterway GTFS, valid through 2027) after that.
 - **Weather** (`weather/weather.star`, every 5 min): National Weather Service temperature,
   12-hour high/low, umbrella call, and any active NWS warning in red.
 
@@ -56,6 +57,8 @@ The server re-downloads `path_trains.star` and `push.sh` from this repo every 10
 - PATH site unreachable: red "PATH DOWN".
 - Weather: red header for NWS warnings, amber if the forecast is very old or alerts can't
   be checked.
+- Ferry: a boat 3+ min behind its timetable slot shows in red with "+5m" and the header
+  turns red; amber header if NY Waterway's live tracker can't be reached (timetable times).
 - Any app that can't get its data shows a red "<APP> DOWN" screen instead of old times.
-- Not covered yet: light rail and ferry delays (both are timetable-only; live light rail
-  needs an NJ Transit developer account).
+- Not covered yet: light rail delays (timetable-only; live light rail needs an NJ Transit
+  developer account).

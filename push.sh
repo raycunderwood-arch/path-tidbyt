@@ -4,7 +4,7 @@
 # the server without logging in.
 #
 #   PATH (path_trains.star)  every tick     installation "pathtrains"
-#   Ferry (ferry/ferry.star) every minute   installation "ferry"
+#   Ferry (ferry/ferry.star) every minute   installation "ferry"  (+ NY Waterway live times)
 #   Weather (weather/...)    every 5 min    installation "weather"
 #
 # One app failing doesn't stop the others; the script exits non-zero if PATH failed.
@@ -35,12 +35,12 @@ due() {
   [ ! -f "$stamp" ] || [ $(( $(date +%s) - $(stat -c %Y "$stamp") )) -ge "$2" ]
 }
 
-# render_push <name> <star file> <installation id> <label for the DOWN screen>
+# render_push <name> <star file> <installation id> <label for the DOWN screen> [key=value ...]
 # If the app can't render (its site is unreachable, say), push a red "<label> DOWN" screen
 # instead, so the Tidbyt never keeps showing old times as if they were current.
 render_push() {
   local out="$WORK/$1.webp" ok=0
-  if "$PIXLET" render "$2" -o "$out"; then
+  if "$PIXLET" render "$2" "${@:5}" -o "$out"; then
     ok=1
   else
     echo "render failed: $1" >&2
@@ -54,8 +54,34 @@ render_push() {
 status=0
 render_push path "$WORK/path_trains.star" pathtrains PATH || status=1
 
+# NY Waterway's live departure board for Paulus Hook, as "BPT:5,P11:12" (minutes from now).
+# Prints nothing and fails if the tracker can't be read; the ferry app then says so.
+ferry_live() {
+  curl -fsS --max-time 8 "https://nywaterway.connexionz.net/rtt/public/utility/file.aspx?contenttype=SQLXML&Name=RoutePositionET.xml&PlatformTag=17" |
+    python3 -c '
+import sys, xml.etree.ElementTree as ET
+root = ET.fromstring(sys.stdin.read())
+if root.tag != "RoutePositionET":
+    sys.exit(1)
+out = []
+for d in root.iter("Destination"):
+    n = d.get("Name", "").lower()
+    code = "BPT" if ("brookfield" in n or "bpt" in n or "wfc" in n) else "P11" if ("pier 11" in n or "wall" in n) else "W39" if ("39" in n or "midtown" in n) else ""
+    for t in d.iter("Trip"):
+        eta = t.get("ETA", "")
+        if code and eta.isdigit():
+            out.append("%s:%s" % (code, eta))
+print(",".join(out))
+'
+}
+
 if due ferry 55 && fetch ferry/ferry.star; then
-  render_push ferry "$WORK/ferry/ferry.star" ferry FERRY || true
+  at=$(date +%s)
+  if live=$(ferry_live); then
+    render_push ferry "$WORK/ferry/ferry.star" ferry FERRY live_ok=1 "live_at=$at" "live=$live" || true
+  else
+    render_push ferry "$WORK/ferry/ferry.star" ferry FERRY live_ok=0 || true
+  fi
 fi
 if due weather 295 && fetch weather/weather.star; then
   render_push weather "$WORK/weather/weather.star" weather WEATHER || true

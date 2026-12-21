@@ -51,45 +51,91 @@ WEEKEND = [
     (1180, "BPT", 20),
 ]
 
-def boats(now):
-    local = now.in_location(TZ)
+# A boat counts as late once it's this many minutes behind the timetable.
+LATE_AT = 3
+
+def live_trips(config, now):
+    """Live departures from NY Waterway's tracker, passed in by push.sh as
+    live="BPT:5,P11:12,..." (minutes until departure) measured at live_at (unix seconds).
+    Returns a list of (dest, departure time, live_at), or None if the live feed couldn't be read."""
+    if config.get("live_ok", "") != "1":
+        return None
+    at = time.from_timestamp(int(config.get("live_at", "0") or "0"))
     out = []
+    for item in config.get("live", "").split(","):
+        if ":" not in item:
+            continue
+        dest, mins = item.split(":")
+        if dest in DEST and mins.isdigit():
+            out.append((dest, at + time.parse_duration("%sm" % mins), at))
+    return out
+
+def boats(now, live):
+    local = now.in_location(TZ)
+    trips = []
     for back in (0, 1):  # today, then tomorrow
         day = time.time(year = local.year, month = local.month, day = local.day, location = TZ) + time.parse_duration("%dh" % (24 * back))
         if day.format("2006-01-02") in NO_SERVICE:
             continue
         sched = WEEKEND if day.format("Mon") in ("Sat", "Sun") else WEEKDAY
         for mins, dest, ride in sched:
-            dep = day + time.parse_duration("%dm" % mins)
-            leave = dep - time.parse_duration("%dm" % WALK)
-            if leave < now - time.parse_duration("30s"):
-                continue
-            out.append(struct(leave = leave, dep = dep, dest = dest, arrive = dep + time.parse_duration("%dm" % ride)))
+            trips.append(struct(dep = day + time.parse_duration("%dm" % mins), dest = dest, ride = ride))
+    ride = {}
+    for t in trips:
+        ride[t.dest] = t.ride
+    out = []
+    if live:
+        # The live tracker is the truth for the next 90 minutes: show its departures, and call a
+        # boat late when it leaves 3+ min after the timetable slot it's closest to.
+        at = live[0][2]
+        for ldest, ldep, _ in live:
+            near = None
+            for t in trips:
+                if t.dest == ldest and (near == None or abs((t.dep - ldep).minutes) < abs((near - ldep).minutes)):
+                    near = t.dep
+            delay = int((ldep - near).minutes) if near != None else 0
+            out.append(struct(dep = ldep, dest = ldest, ride = ride.get(ldest, 8), late = delay if delay >= LATE_AT else 0))
+        trips = [t for t in trips if t.dep > at + time.parse_duration("90m")]
+    for t in trips:
+        out.append(struct(dep = t.dep, dest = t.dest, ride = t.ride, late = 0))
+    keep = []
+    for t in out:
+        leave = t.dep - time.parse_duration("%dm" % WALK)
+        if leave >= now - time.parse_duration("30s"):
+            keep.append(struct(leave = leave, dep = t.dep, dest = t.dest, late = t.late, arrive = t.dep + time.parse_duration("%dm" % t.ride)))
+    out = keep
     return sorted(out, key = lambda b: b.leave.unix)
 
 def hm(t):
     return t.in_location(TZ).format("3:04")
 
 def row(b):
+    if b.late:
+        right = render.Text("+%dm" % b.late, font = "tom-thumb", color = "#f44")
+    else:
+        right = render.Text(hm(b.arrive), font = "tom-thumb", color = "#aaa")
     return render.Row(
         expanded = True,
         main_align = "space_between",
         cross_align = "center",
         children = [
             render.Row(cross_align = "center", children = [
-                render.Text(hm(b.leave), font = "tb-8", color = "#fc0"),
+                render.Text(hm(b.leave), font = "tb-8", color = "#f44" if b.late else "#fc0"),
                 render.Box(width = 2, height = 1),
                 render.Box(width = 3, height = 6, color = COLOR[b.dest]),
                 render.Box(width = 1, height = 1),
                 render.Text(DEST[b.dest], font = "tb-8"),
             ]),
-            render.Text(hm(b.arrive), font = "tom-thumb", color = "#aaa"),
+            right,
         ],
     )
 
 def main(config):
     now = time.now()
-    upcoming = boats(now)[:3]
+    if config.get("now", ""):  # for previews/tests: pretend it's this unix time
+        now = time.from_timestamp(int(config.get("now")))
+    live = live_trips(config, now)
+    upcoming = boats(now, live)[:3]
     if not upcoming:
         header, bg = "NO FERRIES", "#004d99"
     else:
@@ -104,6 +150,10 @@ def main(config):
             header, bg = "FERRY IN %d MIN" % mins, "#004d99"
         else:
             header, bg = "FERRY " + hm(upcoming[0].leave), "#004d99"
+        if live == None and config.get("live_ok", "") == "0":
+            bg = "#a60"  # live tracker unreachable: these are timetable times only
+        elif [b for b in upcoming if b.late]:
+            bg = "#c00"  # a boat is running late
     rows = [render.Box(width = 64, height = 8, color = bg, child = render.Text(header, font = "tb-8", color = "#fff"))]
     rows += [row(b) for b in upcoming]
     return render.Root(child = render.Column(children = rows))
