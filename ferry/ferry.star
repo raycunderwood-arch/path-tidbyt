@@ -94,7 +94,11 @@ def main(config):
         header, bg = "NO FERRIES", "#004d99"
     else:
         mins = int((upcoming[0].leave - now).minutes)
-        if mins <= 1:
+        first = upcoming[0].dep.in_location(TZ)
+        if first.format("2006-01-02") != now.in_location(TZ).format("2006-01-02"):
+            # No more boats today: say so, rather than showing tomorrow's times as if they were next.
+            header, bg = "NEXT: " + first.format("Mon").upper() + (" AM" if first.hour < 12 else " PM"), "#555"
+        elif mins <= 1:
             header, bg = "FERRY GO NOW!", "#0a0"
         elif mins < 60:
             header, bg = "FERRY IN %d MIN" % mins, "#004d99"
