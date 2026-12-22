@@ -113,7 +113,7 @@ def row(b):
     if b.late:
         right = render.Text("+%dm" % b.late, font = "tom-thumb", color = "#f44")
     else:
-        right = render.Text(hm(b.arrive), font = "tom-thumb", color = "#aaa")
+        right = render.Text(hm(b.dep), font = "tom-thumb", color = "#aaa")  # when the boat sails
     return render.Row(
         expanded = True,
         main_align = "space_between",
@@ -145,11 +145,11 @@ def main(config):
             # No more boats today: say so, rather than showing tomorrow's times as if they were next.
             header, bg = "NEXT: " + first.format("Mon").upper() + (" AM" if first.hour < 12 else " PM"), "#555"
         elif mins <= 1:
-            header, bg = "FERRY GO NOW!", "#0a0"
+            header, bg = "LEAVE NOW!", "#0a0"
         elif mins < 60:
-            header, bg = "FERRY IN %d MIN" % mins, "#004d99"
+            header, bg = "LEAVE IN %d MIN" % mins, "#004d99"
         else:
-            header, bg = "FERRY " + hm(upcoming[0].leave), "#004d99"
+            header, bg = "LEAVE " + hm(upcoming[0].leave), "#004d99"
         if live == None and config.get("live_ok", "") == "0":
             bg = "#a60"  # live tracker unreachable: these are timetable times only
         elif [b for b in upcoming if b.late]:
