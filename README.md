@@ -45,7 +45,7 @@ The server re-downloads `path_trains.star` and `push.sh` from this repo every 10
 
 - **Ferry** (`ferry/ferry.star`, every minute): next NY Waterway boats from Paulus Hook
   (BPT = Brookfield Place, P11 = Pier 11/Wall St, W39 = Midtown). Header: "LEAVE IN 6 MIN" /
-  "LEAVE NOW!". Each row: when to leave Sable (yellow, 9 min walk), pier, when the boat sails. Live departures from NY Waterway's tracker for the next
+  "LEAVE NOW!", flipping to "9 MIN WALK" (already counted in). Each row: when to leave Sable (yellow, 9 min walk), pier, when the boat sails. Live departures from NY Waterway's tracker for the next
   90 minutes, the timetable (NY Waterway GTFS, valid through 2027) after that.
 - **Weather** (`weather/weather.star`, every 5 min): National Weather Service temperature,
   12-hour high/low, umbrella call, and any active NWS warning in red.

@@ -154,6 +154,15 @@ def main(config):
             bg = "#a60"  # live tracker unreachable: these are timetable times only
         elif [b for b in upcoming if b.late]:
             bg = "#c00"  # a boat is running late
-    rows = [render.Box(width = 64, height = 8, color = bg, child = render.Text(header, font = "tb-8", color = "#fff"))]
-    rows += [row(b) for b in upcoming]
-    return render.Root(child = render.Column(children = rows))
+    def bar(text):
+        return render.Box(width = 64, height = 8, color = bg, child = render.Text(text, font = "tb-8", color = "#fff"))
+    body = [row(b) for b in upcoming]
+    if not header.startswith("LEAVE"):
+        return render.Root(child = render.Column(children = [bar(header)] + body))
+    # Flip the header between the countdown and the walk it already allows for:
+    # 3 s "LEAVE IN 7 MIN", then 1.5 s "9 MIN WALK", repeated.
+    frames = []
+    for _ in range(4):
+        frames += [render.Column(children = [bar(header)] + body)] * 6
+        frames += [render.Column(children = [bar("%d MIN WALK" % WALK)] + body)] * 3
+    return render.Root(delay = 500, child = render.Animation(children = frames))
