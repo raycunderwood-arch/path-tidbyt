@@ -6,6 +6,7 @@
 #   PATH (path_trains.star)  every tick     installation "pathtrains"
 #   Ferry (ferry/ferry.star) every minute   installation "ferry"  (+ NY Waterway live times)
 #   Weather (weather/...)    every 5 min    installation "weather"
+#   Work (drive/drive.star)  every 5 min    installation "drive"  (weekday mornings only)
 #
 # One app failing doesn't stop the others; the script exits non-zero if PATH failed.
 set -uo pipefail
@@ -85,5 +86,52 @@ if due ferry 55 && fetch ferry/ferry.star; then
 fi
 if due weather 295 && fetch weather/weather.star; then
   render_push weather "$WORK/weather/weather.star" weather WEATHER || true
+fi
+
+# Drive to work: only with TOMTOM_KEY, DRIVE_FROM and DRIVE_TO set, on weekday mornings.
+LOCAL_TZ='EST5EDT,M3.2.0,M11.1.0'
+work_morning() {
+  local dow md hm m d
+  read -r dow md hm <<< "$(TZ="$LOCAL_TZ" date '+%u %m%d %H%M')"
+  m=${md:0:2} d=$((10#${md:2}))
+  [ "$dow" -le 5 ] && [ $((10#$hm)) -ge 600 ] && [ $((10#$hm)) -lt 915 ] || return 1
+  case "$md" in 0101|0704|1225) return 1 ;; esac
+  case "$m$dow" in
+    051) [ $d -lt 25 ] ;;               # Memorial Day
+    091) [ $d -gt 7 ] ;;                # Labor Day
+    114) [ $d -lt 22 ] || [ $d -gt 28 ] ;;  # Thanksgiving
+  esac
+}
+
+# TomTom route summary as "travel_seconds delay_seconds". $1 = extra query parameters.
+# The address goes to curl on stdin, so the key never shows in the process list.
+drive_route() {
+  printf 'url = "https://api.tomtom.com/routing/1/calculateRoute/%s:%s%s/json?key=%s&traffic=true&travelMode=car%s"\n' \
+    "$DRIVE_FROM" "${DRIVE_VIA:+$DRIVE_VIA:}" "$DRIVE_TO" "$TOMTOM_KEY" "$1" |
+    curl -fsS --max-time 6 -K - |
+    python3 -c '
+import sys, json
+s = json.load(sys.stdin)["routes"][0]["summary"]
+print(int(s["travelTimeInSeconds"]), int(s["trafficDelayInSeconds"]))
+'
+}
+
+if [ -n "${TOMTOM_KEY:-}" ] && [ -n "${DRIVE_FROM:-}" ] && [ -n "${DRIVE_TO:-}" ]; then
+  if work_morning; then
+    if due drive 295 && fetch drive/drive.star; then
+      args=()
+      if cur=$(drive_route ""); then
+        args=("travel=${cur% *}" "delay=${cur#* }")
+        # Traffic builds through the morning, so also ask how long the trip takes near 9:00.
+        by=$(TZ="$LOCAL_TZ" date '+%Y-%m-%dT08:55:00%:z')
+        if later=$(drive_route "&arriveAt=$by"); then args+=("later=${later% *}"); fi
+      fi
+      # With no args the app fails on purpose, which shows "WORK DOWN".
+      render_push drive "$WORK/drive/drive.star" drive WORK ${args[@]+"${args[@]}"} || true
+    fi
+  elif [ -f "$WORK/.drive.pushed" ]; then
+    # Morning's over: take the screen out of the rotation.
+    "$PIXLET" delete --api-token "$TIDBYT_API_TOKEN" "$TIDBYT_DEVICE_ID" drive && rm -f "$WORK/.drive.pushed"
+  fi
 fi
 exit $status

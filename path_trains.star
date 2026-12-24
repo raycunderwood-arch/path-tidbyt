@@ -200,6 +200,11 @@ LR_RIDE = {"EXP": 2, "NEW": 5}
 # its platform (so you aren't stuck waiting long).
 MAX_PATH_WAIT = 8
 
+# The "Goldilocks zone": you reach the PATH platform with at least MIN_PATH_WAIT minutes to
+# spare (not too tight) and wait no more than SWEET_PATH_WAIT (not too long).
+MIN_PATH_WAIT = 1
+SWEET_PATH_WAIT = 3
+
 # PATH ride from the transfer station into NYC, in minutes, by headsign.
 NYC_RIDE = {
     ("NEW", "33rd street"): 15,
@@ -298,9 +303,18 @@ def nyc_paths(data, code, now):
         trains.extend(mine)
     return sorted(trains, key = lambda t: t.at.unix)
 
-def trip(leave, lr, p, code):
+def trip(leave, lr, ready, p, code):
     ride = NYC_RIDE.get((code, p.head), 15 if p.name == "33S" else 6)
-    return struct(leave = leave, lr = lr, path = p, station = code, arrive = p.at + time.parse_duration("%dm" % ride))
+    wait = int((p.at - ready).minutes)  # whole minutes standing on the PATH platform
+    return struct(
+        leave = leave,
+        lr = lr,
+        path = p,
+        station = code,
+        wait = wait,
+        sweet = wait <= SWEET_PATH_WAIT,
+        arrive = p.at + time.parse_duration("%dm" % ride),
+    )
 
 def connections(data, now):
     """Light rail + PATH trips that line up, earliest leave-by first."""
@@ -313,20 +327,28 @@ def connections(data, now):
             continue
         ready = dep + time.parse_duration("%dm" % (LR_RIDE[code] + XFER[code]))
         for p in paths[code]:
-            if p.at < ready:
-                continue
+            if p.at - ready < time.parse_duration("%dm" % MIN_PATH_WAIT):
+                continue  # too tight
             if p.at - ready > time.parse_duration("%dm" % MAX_PATH_WAIT):
                 break
             key = "%s-%d" % (p.name, p.at.unix)
             if key not in seen:  # one row per PATH train: the latest light rail that makes it
                 seen[key] = len(found)
-                found.append(trip(leave, dep, p, code))
+                found.append(trip(leave, dep, ready, p, code))
             else:
-                found[seen[key]] = trip(leave, dep, p, code)
+                found[seen[key]] = trip(leave, dep, ready, p, code)
             break
     return sorted(found, key = lambda c: c.leave.unix)
 
+def best_index(conns):
+    """The trip to aim for: the next one in the Goldilocks zone, else the next one at all."""
+    for i, c in enumerate(conns):
+        if c.sweet:
+            return i
+    return 0
+
 def go_row(c, font):
+    """Leave time, PATH train, where you change, minutes on the PATH platform."""
     h = FONT_HEIGHT.get(font, 8)
     return render.Row(
         expanded = True,
@@ -336,14 +358,18 @@ def go_row(c, font):
             render.Row(
                 cross_align = "center",
                 children = [
-                    render.Text(time_label(c.leave), font = font, color = "#fc0"),
+                    render.Text(time_label(c.leave), font = font, color = "#0f0" if c.sweet else "#a80"),
                     render.Box(width = 2, height = 1),
                     color_block(c.path.color, h - 2),
                     render.Box(width = 1, height = 1),
-                    render.Text(c.path.name, font = font),
+                    render.Text(c.path.name, font = font, color = "#fff" if c.sweet else "#888"),
                 ],
             ),
-            render.Text(VIA[c.station], font = "tom-thumb", color = "#aaa"),
+            render.Row(children = [
+                render.Text(VIA_SHORT[c.station], font = font, color = "#aaa" if c.sweet else "#888"),
+                render.Box(width = 2, height = 1),
+                render.Text(str(c.wait), font = font, color = "#0f0" if c.sweet else "#888"),
+            ]),
         ],
     )
 
@@ -354,8 +380,11 @@ def go_header(conns, now, font, flag = ""):
     if not conns:
         text, bg = "GO TO NYC", "#004d99"
     else:
-        mins = int((conns[0].leave - now).minutes)
-        if mins <= 1:
+        best = conns[best_index(conns)]
+        mins = int((best.leave - now).minutes)
+        if not best.sweet:
+            text, bg = "NEXT %d MIN" % max(mins, 0), "#444"
+        elif mins <= 1:
             text, bg = "GO NOW!", "#0a0"
         else:
             text, bg = "GO IN %d MIN" % mins, "#004d99"
@@ -364,10 +393,12 @@ def go_header(conns, now, font, flag = ""):
     return render.Box(width = 64, height = h, color = bg, child = render.Text(text, font = font, color = "#fff"))
 
 def go_frame(conns, now, font, flag = ""):
-    """Screen 1: every connection that lines up - leave time, PATH train, where you change."""
+    """Screen 1: connections that line up, Goldilocks ones in green. Header counts to the next of those."""
     rows = [go_header(conns, now, font, flag)]
     if conns:
-        rows.append(render.Column(children = [go_row(c, font) for c in conns[:3]]))
+        best = best_index(conns)
+        shown = conns[:3] if best < 3 else conns[:2] + [conns[best]]
+        rows.append(render.Column(children = [go_row(c, font) for c in shown]))
     else:
         rows.append(render.Padding(pad = (0, 6, 0, 0), child = render.Text("No connection", font = font, color = "#888")))
     return render.Column(children = rows)
@@ -385,17 +416,17 @@ def step_row(color, label, t, font, tcolor = "#fc0"):
     )
 
 def trip_frame(conns, now, font):
-    """Screen 2: the first connection, step by step."""
+    """Screen 2: the trip to aim for, step by step."""
     h = FONT_HEIGHT.get(font, 8)
     if not conns:
         return None
-    c = conns[0]
+    c = conns[best_index(conns)]
     lr_label = "LR " + VIA[c.station]  # light rail to the transfer station
     return render.Column(children = [
         render.Box(
             width = 64,
             height = h,
-            color = "#0a0" if int((c.leave - now).minutes) <= 1 else "#004d99",
+            color = "#0a0" if c.sweet and int((c.leave - now).minutes) <= 1 else "#004d99",
             child = render.Text("LEAVE " + time_label(c.leave), font = font, color = "#fff"),
         ),
         step_row(LR_COLOR.replace("#", ""), lr_label, c.lr, font),

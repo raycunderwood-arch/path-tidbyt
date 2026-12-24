@@ -6,11 +6,13 @@ with line colors and arrival times. Data: the Port Authority's public RidePATH f
 Three screens, 5 seconds each (Tidbyt shows an app for 15 s), all about getting from
 Sable (200 Greene St) to NYC via the Harborside light rail and PATH:
 
-1. **GO**: every connection that lines up: when to leave (yellow), the PATH train
-   (line color + WTC/33S) and where you change (NWPT = light rail north to Newport,
-   EXCH = south to Exchange Place). Header counts down; green "GO NOW!" when it's time.
-2. **LEAVE hh:mm**: the first connection step by step: light rail departure, PATH
-   departure, and when you arrive in NYC.
+1. **GO**: connections that line up: when to leave, the PATH train (line color + WTC/33S),
+   where you change (NW = light rail north to Newport, EX = south to Exchange Place) and
+   minutes waiting on the PATH platform. Green rows are in the "Goldilocks zone" (1-3 min
+   wait: not too tight, not too long); longer waits are dimmed. The header counts down to
+   the next green one, then says "GO NOW!". A gray "NEXT n MIN" means no green one is in sight.
+2. **LEAVE hh:mm**: that trip step by step: light rail departure, PATH departure, and
+   when you arrive in NYC.
 3. **PATH > NYC**: the next NYC-bound PATH trains at Newport (NW) and Exchange Place (EX).
 
 - Light rail times come from NJ Transit's published timetable (built into the app; no
@@ -19,7 +21,7 @@ Sable (200 Greene St) to NYC via the Harborside light rail and PATH:
 - PATH times are live. Trains still upstream (Newark, Journal Square, Hoboken...) are
   projected forward by their running time, so connections show up to ~30 minutes ahead.
 - Walking and transfer times are set at the top of the GO section in `path_trains.star`
-  (`WALK_TO_LR`, `XFER`, `MAX_PATH_WAIT`).
+  (`WALK_TO_LR`, `XFER`, `MIN_PATH_WAIT`, `SWEET_PATH_WAIT`, `MAX_PATH_WAIT`).
 
 A GitHub Actions job re-renders and pushes it every ~5 minutes, all day.
 
@@ -49,6 +51,12 @@ The server re-downloads `path_trains.star` and `push.sh` from this repo every 10
   90 minutes, the timetable (NY Waterway GTFS, valid through 2027) after that.
 - **Weather** (`weather/weather.star`, every 5 min): National Weather Service temperature,
   12-hour high/low, umbrella call, and any active NWS warning in red.
+
+- **Work** (`drive/drive.star`, every 5 min, weekdays 6:00-9:15 except major holidays):
+  drive time to work in current traffic, delay, when to leave to be there by 9:00, and when
+  you'd arrive leaving now. Off until `TOMTOM_KEY`, `DRIVE_FROM` and `DRIVE_TO` ("lat,lon")
+  are set in `/etc/path-tidbyt.env` (optional `DRIVE_VIA` pins the route). Keep addresses out
+  of this public repo.
 
 ## When something's wrong, it says so
 
